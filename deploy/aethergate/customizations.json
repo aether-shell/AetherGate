@@ -5,7 +5,7 @@
   "branch": "main",
   "product": "aethergate",
   "image": "ghcr.io/aether-shell/aethergate",
-  "upstream_commit": "dece26153621959ccd7635814f4b2d08304e681a",
+  "upstream_commit": "b0d97176144fddc6e860a011bb43e10397650165",
   "features": ["api-account-client-restriction", "managed-release", "moderation-complete-review"],
   "required_workflows": ["backend-ci.yml", "security-scan.yml"]
 }
