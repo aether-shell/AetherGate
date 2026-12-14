@@ -39,8 +39,13 @@ def immutable(image):
 
 def image_identity(image, revision):
     require(immutable(image), "Only immutable AetherGate images can run")
-    command("docker", "pull", image)
-    item = json.loads(command("docker", "image", "inspect", image))[0]
+    # A private package can be staged by digest with a short-lived pull token.
+    try:
+        inspected = command("docker", "image", "inspect", image)
+    except ValueError:
+        command("docker", "pull", image)
+        inspected = command("docker", "image", "inspect", image)
+    item = json.loads(inspected)[0]
     labels = item["Config"].get("Labels") or {}
     require(labels.get("cc.aethergate.product") == "aethergate" and labels.get("org.opencontainers.image.source") == SOURCE,
             "Wrong image product/source")
@@ -49,6 +54,20 @@ def image_identity(image, revision):
     version = command("docker", "run", "--rm", "--network", "none", "--entrypoint", "/app/sub2api", image, "--version")
     require("AetherGate " in version and "product: aethergate" in version and revision in version, "Binary identity mismatch")
     return item["Id"]
+
+
+def verify_previous_image(current, receipt, configured):
+    previous = receipt["manifest"]
+    require(immutable(previous["image"]), "Invalid previous image digest")
+    reference = current["Config"]["Image"]
+    if reference == previous["image"]:
+        return
+    # A host restored from a Docker archive can be pinned to a local image ID.
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", reference) and
+            reference == configured == current["Image"] == receipt.get("image_id"),
+            "Current deployment differs from receipt")
+    require(image_identity(previous["image"], previous["revision"]) == reference,
+            "Archived image does not match the original registry digest")
 
 
 def compatible(previous, manifest, declared):
@@ -193,7 +212,8 @@ def deploy_locked(payload):
     container_ids = command(*effective, "ps", "--all", "--quiet", target["service"]).split()
     require(len(container_ids) <= 1, "Ambiguous app containers")
     current = json.loads(command("docker", "inspect", container_ids[0]))[0] if container_ids else None
-    previous = json.loads(receipt_file.read_text())["manifest"] if receipt_file.exists() else None
+    receipt = json.loads(receipt_file.read_text()) if receipt_file.exists() else None
+    previous = receipt["manifest"] if receipt is not None else None
     migration = None
     migration_state = directory / ".aethergate-migration-state.json"
     if migration_state.exists():
@@ -210,7 +230,7 @@ def deploy_locked(payload):
         require(current is not None and previous is not None, "Updates require a prior managed release receipt")
         labels = current["Config"].get("Labels", {})
         require(labels.get("com.docker.compose.project") == target["project"] and labels.get("cc.aethergate.product") == "aethergate", "Current container identity mismatch")
-        require(current["Config"]["Image"] == previous["image"] and immutable(previous["image"]), "Current deployment differs from receipt")
+        verify_previous_image(current, receipt, services[target["service"]].get("image"))
         if target["mode"] == "migrate":
             migration = migration_evidence(target, previous, manifest, current, config, effective, directory)
         else:
