@@ -10,6 +10,7 @@ const config = {
   model: 'omni-moderation-latest', proxy_id: null, api_key_configured: false,
   api_key_masked: '', api_key_count: 0, api_key_masks: [], api_key_statuses: [],
   timeout_ms: 3000, sample_rate: 100, all_groups: true, group_ids: [],
+  excluded_account_ids: [], excluded_accounts: [],
   record_non_hits: false, worker_count: 4, queue_size: 32768, block_status: 403,
   block_message: 'Blocked', email_on_hit: false, auto_ban_enabled: false,
   ban_threshold: 10, violation_window_hours: 720, retry_count: 2,
