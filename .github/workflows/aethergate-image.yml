@@ -20,7 +20,7 @@ concurrency:
 jobs:
   image:
     if: github.repository == 'aether-shell/AetherGate' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
