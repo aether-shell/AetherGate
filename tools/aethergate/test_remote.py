@@ -44,10 +44,29 @@ class TargetContractTest(unittest.TestCase):
 
     @patch("remote.command")
     def test_label_revision_mismatch_refuses_binary_execution(self, command):
-        command.side_effect = ["", '[{"Config":{"Labels":{"cc.aethergate.product":"aethergate","org.opencontainers.image.source":"https://github.com/aether-shell/AetherGate","org.opencontainers.image.revision":"wrong"}}}]']
+        command.side_effect = [ValueError("image absent"), "", '[{"Config":{"Labels":{"cc.aethergate.product":"aethergate","org.opencontainers.image.source":"https://github.com/aether-shell/AetherGate","org.opencontainers.image.revision":"wrong"}}}]']
         with self.assertRaises(ValueError):
             remote.image_identity(remote.IMAGE + "@sha256:" + "b" * 64, "a" * 40)
-        self.assertEqual(command.call_count, 2)
+        self.assertEqual(command.call_count, 3)
+        self.assertEqual(command.call_args_list[1].args[:2], ("docker", "pull"))
+
+    @patch("remote.image_identity")
+    def test_restored_image_requires_both_registry_and_local_identity(self, identity):
+        local = "sha256:" + "a" * 64
+        manifest = {"image": remote.IMAGE + "@sha256:" + "b" * 64, "revision": "c" * 40}
+        receipt = {"image_id": local, "manifest": manifest}
+        current = {"Image": local, "Config": {"Image": local}}
+        identity.return_value = local
+        remote.verify_previous_image(current, receipt, local)
+        identity.assert_called_once_with(manifest["image"], manifest["revision"])
+        for configured in ("latest", manifest["image"], None):
+            with self.assertRaises(ValueError):
+                remote.verify_previous_image(current, receipt, configured)
+        with self.assertRaises(ValueError):
+            remote.verify_previous_image(current, {"manifest": manifest}, local)
+        identity.return_value = "sha256:" + "d" * 64
+        with self.assertRaises(ValueError):
+            remote.verify_previous_image(current, receipt, local)
 
     def exercise_deployment(self, *, mode="install", tables="0", changed=False, unhealthy=False):
         with tempfile.TemporaryDirectory() as directory:

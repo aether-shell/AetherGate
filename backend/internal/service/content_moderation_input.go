@@ -112,11 +112,25 @@ func extractContentModerationKeywordText(protocol string, body []byte) string {
 }
 
 func extractContentModerationInput(protocol string, body []byte, filterReminders bool) ContentModerationInput {
+	builder := newContentModerationInputBuilder()
+	builder.filterReminders = filterReminders
+	return builder.extract(protocol, body)
+}
+
+// 同一轮仅遍历一次。关键词检查包含提醒文本，语义送审按原有规则过滤。
+func extractContentModerationInputFast(protocol string, body []byte, includeKeywords, includeImages bool) (ContentModerationInput, string) {
+	builder := newContentModerationInputBuilder()
+	builder.filterReminders = true
+	builder.includeKeywords = includeKeywords
+	builder.skipImages = !includeImages
+	content := builder.extract(protocol, body)
+	return content, normalizeContentModerationText(strings.Join(builder.keywordParts, "\n"))
+}
+
+func (builder *contentModerationInputBuilder) extract(protocol string, body []byte) ContentModerationInput {
 	if len(body) == 0 || !gjson.ValidBytes(body) {
 		return ContentModerationInput{}
 	}
-	builder := newContentModerationInputBuilder()
-	builder.filterReminders = filterReminders
 	switch protocol {
 	case ContentModerationProtocolAnthropicMessages:
 		collectAnthropicCurrentTurn(gjson.GetBytes(body, "messages"), builder)
@@ -143,6 +157,9 @@ func extractContentModerationInput(protocol string, body []byte, filterReminders
 
 type contentModerationInputBuilder struct {
 	filterReminders bool
+	includeKeywords bool
+	skipImages      bool
+	keywordParts    []string
 	items           []ContentModerationInputItem
 	textParts       []string
 	images          []string
@@ -158,6 +175,9 @@ func (b *contentModerationInputBuilder) addText(source string, text string) {
 	if b == nil || strings.TrimSpace(text) == "" {
 		return
 	}
+	if b.includeKeywords {
+		b.keywordParts = append(b.keywordParts, text)
+	}
 	if b.filterReminders && strings.Contains(text, "<system-reminder>") {
 		return
 	}
@@ -172,7 +192,7 @@ func (b *contentModerationInputBuilder) addText(source string, text string) {
 }
 
 func (b *contentModerationInputBuilder) addImage(source string, reference string) {
-	if b == nil {
+	if b == nil || b.skipImages {
 		return
 	}
 	reference = strings.TrimSpace(reference)
@@ -474,7 +494,7 @@ func collectContentValue(value gjson.Result, source string, builder *contentMode
 }
 
 func addKnownModerationImages(builder *contentModerationInputBuilder, source string, value gjson.Result) {
-	for _, path := range []string{"image_url.url", "image_url", "url"} {
+	for _, path := range []string{"image_url.url", "image_url", "url", "source.url"} {
 		builder.addImage(source, value.Get(path).String())
 	}
 	for _, fields := range [][2]string{

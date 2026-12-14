@@ -31,10 +31,30 @@ export FAKE_CONTAINER_STATE="${STATE_DIR}"
 export PATH="${TEST_DIR}/fixtures/bin:${PATH}"
 export SUB2API_ENV_FILE="${ENV_FILE}"
 
+# Linux CI uses the same JSON emitted by the container fixture.
+if [[ "$OSTYPE" == linux* ]]; then
+    plutil() {
+        [[ "$1" == -extract && "$4" == -o && "$5" == - && "$6" == - ]] || return 1
+        local format
+        case "$3" in
+            raw) format=-er ;;
+            json) format=-ec ;;
+            *) return 1 ;;
+        esac
+        jq "$format" --arg path "$2" 'getpath($path | split(".") | map(tonumber? // .))'
+    }
+    export -f plutil
+fi
+
 mkdir -p "${STATE_DIR}"
 
 "${SCRIPT}" init
-[[ "$(stat -f '%Lp' "${ENV_FILE}")" == "600" ]] || fail "init did not create a mode-600 env file"
+if [[ "$OSTYPE" == linux* ]]; then
+    mode="$(stat -c '%a' "${ENV_FILE}")"
+else
+    mode="$(stat -f '%Lp' "${ENV_FILE}")"
+fi
+[[ "$mode" == "600" ]] || fail "init did not create a mode-600 env file"
 grep -q '^POSTGRES_PASSWORD=change_this_secure_password$' "${ENV_FILE}" && fail "init retained the placeholder password"
 
 chmod 644 "${ENV_FILE}"
